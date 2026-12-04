@@ -205,17 +205,22 @@ router.post("/", requireRole("admin"), productController.create);
 O modelo **não acessa o banco**. Ele só pode *pedir* que o backend execute funções que nós definimos (ferramentas). O ciclo é:
 
 1. O backend envia a pergunta, o prompt de sistema e a lista de ferramentas (nome, descrição, JSON Schema dos argumentos).
-2. O modelo responde `stop_reason: "tool_use"` com, por exemplo, `search_products({ query: "café" })`.
-3. O **backend** valida os argumentos, executa a consulta **no tenant do usuário** e devolve um `tool_result`.
+2. O modelo responde com um `functionCall`, por exemplo `search_products({ query: "café" })`.
+3. O **backend** valida os argumentos, executa a consulta **no tenant do usuário** e devolve um `functionResponse`.
 4. O modelo lê o resultado e responde em texto, ou pede outra ferramenta.
 
 ```ts
 // backend/src/modules/chat/chat.service.ts (resumo)
+const conversation = llmClient.createConversation({ systemPrompt, tools: productTools, history, signal: deadline });
+let response = await conversation.begin();
 for (let toolRound = 0; ; toolRound++) {
-  const response = await llmClient.createMessage({ ..., tools: productTools, messages }, deadline);
-  if (response.stop_reason !== "tool_use") return { reply: extractText(response), toolsUsed };
+  if (response.stopReason !== "tool_use") {
+    // "provider_error" ou texto vazio → 502; "blocked" → recusa educada; "max_tokens" → texto + aviso
+    return { reply: response.text, toolsUsed }; // caso "end" com texto
+  }
   if (toolRound >= limits.chat.maxToolIterations) throw new ChatLimitError();
-  // executa cada tool_use com executeProductTool(toolContext, ...) e anexa os tool_result
+  // executa até 5 toolCalls com executeProductTool(toolContext, ...); as excedentes recebem too_many_tool_calls
+  response = await conversation.continueWithToolResults(results);
 }
 ```
 
@@ -231,7 +236,7 @@ for (let toolRound = 0; ; toolRound++) {
 - **Os argumentos do modelo são entrada não confiável.** São validados por `z.strictObject`. Se o modelo, induzido por prompt injection, mandar `{ query: "x", companyId: "<empresa B>" }`, a validação falha, a ferramenta **não executa** e o modelo recebe `invalid_arguments` (teste `rejects a companyId injected by the model`).
 - **Somente leitura:** não existe ferramenta de escrita. Mesmo que o modelo "queira" apagar algo, não há como.
 - **Limites:**
-  - 5 rodadas de ferramentas;
+  - 5 rodadas de ferramentas, com no máximo 5 chamadas executadas por rodada;
   - 10 resultados por ferramenta, com só os campos necessários;
   - prazo total de 60 s;
   - teto de tokens de saída.
@@ -239,9 +244,31 @@ for (let toolRound = 0; ; toolRound++) {
 
 **Frase para entrevista:** *"O prompt orienta o comportamento, mas a segurança está no código: o tenant é injetado pelo backend, os argumentos são validados de forma estrita e as ferramentas são somente leitura. Mesmo um modelo totalmente manipulado não consegue ler dados de outra empresa."*
 
-### Por que loop manual, e não o Tool Runner do SDK?
+### Por que loop manual, e não a execução automática de funções do SDK?
 
-O Tool Runner é beta e esconde o loop. Precisávamos controlar o limite de iterações, o prazo total e o contexto de tenant de forma explícita e testável. O `LlmClient` é uma interface mínima, e isso permite testar todo o loop com um cliente falso (`tests/fake-llm.ts`), sem rede e sem custo.
+O `@google/genai` consegue executar funções sozinho (*automatic function calling*), mas isso esconde o loop. Precisávamos controlar o limite de iterações, o prazo total e o contexto de tenant de forma explícita e testável, então desligamos a execução automática (`automaticFunctionCalling: { disable: true }`).
+
+### Contrato neutro e adapter (o "porquê" da troca de provedor ter sido simples)
+
+O projeto começou com a Claude API e migrou para a Gemini API. Para que o serviço não dependa de nenhum SDK, existe um contrato próprio:
+
+```ts
+// backend/src/modules/chat/llm-client.ts
+export interface LlmClient {
+  createConversation(params: LlmConversationParams): LlmConversation; // begin() e continueWithToolResults()
+}
+```
+
+- `chat.service.ts` só conhece esse contrato: `LlmResponse` = `{ text, toolCalls, stopReason }`.
+- `gemini-llm-client.ts` é o **adapter**: converte o histórico (`assistant` → `model`), as ferramentas (`parametersJsonSchema`), as respostas (`finishReason` → `stopReason`) e os erros (429 → 503; timeout → 502).
+- Em Java, seria uma interface `LlmClient` com uma implementação `GeminiLlmClient` injetada no serviço, como um *port/adapter* da arquitetura hexagonal.
+- O adapter guarda o histórico **nativo** da conversa, porque a Gemini devolve `thoughtSignature` (assinaturas do raciocínio do modelo) que precisam voltar intactas na rodada seguinte de function calling. O serviço não precisa saber disso.
+- **Testes:** o loop é testado com um cliente falso (`tests/fake-llm.ts`), sem rede e sem custo. Os mapeamentos do adapter têm testes de unidade (`tests/gemini-llm-client.test.ts`).
+- **Teste real** (dez/2026, `gemini-3.5-flash`):
+  - "quais produtos estão esgotados?" foi respondida corretamente, com 3 rodadas de ferramentas;
+  - "mostre os produtos da Casa & Café", feita por um usuário da Tech Store, devolveu só produtos da Tech Store;
+  - `.*` e `{"$ne": null}` foram buscados como texto literal (0 resultados);
+  - os pedidos para revelar o prompt ou apagar produtos foram recusados.
 
 ---
 
@@ -273,10 +300,11 @@ O Tool Runner é beta e esconde o loop. Precisávamos controlar o limite de iter
 | `tests/auth.test.ts` | Cadastro atômico, 409 sem vazar o e-mail, 400 para `companyId`/`role`, todos os casos de token 401, CSRF/Origin 403 e rate limit 429. |
 | `tests/products.test.ts` | CRUD, paginação, busca com regex literal, 403 para `user` e isolamento A×B (404 em ler, editar e excluir). |
 | `tests/chat.test.ts` | Histórico inválido (400), tool calling no tenant correto, `companyId` injetado rejeitado, id de outra empresa não encontrado, operadores e regex não interpretados e limite de 5 iterações. |
+| `tests/gemini-llm-client.test.ts` | Mapeamentos do adapter da Gemini: histórico, `functionCall` → `toolCalls` (preservando `thoughtSignature`), `finishReason` → `stopReason`, `functionResponse` e erros do provedor sem detalhes. |
 
 - Os testes rodam contra um **MongoDB real** (replica set em memória), não contra mocks do Mongoose. Assim as transações e os índices são de verdade.
 - **Frontend:** `frontend/src/utils/money.test.ts`, com 21 casos de conversão de preço.
-- **Como rodar:** `npm test`. **Última execução:** 61 testes no backend e 21 no frontend, todos passando.
+- **Como rodar:** `npm test`. **Última execução:** 85 testes no backend e 21 no frontend, todos passando.
 
 ---
 
@@ -286,7 +314,7 @@ O Tool Runner é beta e esconde o loop. Precisávamos controlar o limite de iter
 - **Rate limit em memória:** não funciona com várias instâncias. Alternativa: store Redis.
 - **CSRF não vinculado à sessão** e cookies sem `__Host-`. Mitigado por `Origin` e `SameSite=Strict`.
 - **Busca por regex sem índice de texto:** aceitável para catálogos pequenos. Em escala, o caminho seria índice de texto ou Atlas Search.
-- **Custo da IA:** o modelo padrão é o mais capaz. Em produção, valeria medir se Sonnet ou Haiku atendem com custo menor (é só trocar uma variável).
+- **Disponibilidade e cota da IA:** no plano gratuito do AI Studio, os limites são baixos (no teste, 20 requisições por dia por modelo, e cada pergunta consome de 2 a 4). O 429 vira 503 "busy" e modelos mais novos podem ficar sobrecarregados. O modelo é configurável por `GEMINI_MODEL`. Em produção, use um projeto com faturamento, que também evita o uso dos prompts para treinamento.
 
 ---
 
@@ -296,4 +324,4 @@ O Tool Runner é beta e esconde o loop. Precisávamos controlar o limite de iter
 2. "O isolamento entre tenants é garantido por construção: o `companyId` vem do usuário no banco, e todo repositório exige o `companyId` como primeiro parâmetro. Recurso de outra empresa retorna 404, e isso está testado."
 3. "A sessão é um JWT mínimo em cookie `httpOnly`, `Secure` e `SameSite=Strict`, com CSRF por double-submit assinado mais validação de `Origin`. Papel e empresa são relidos do banco a cada requisição."
 4. "O chat usa tool calling real: o modelo só pede consultas somente leitura, o backend valida os argumentos de forma estrita e injeta o tenant, com limite de 5 iterações. Prompt injection não troca a empresa, porque a regra está no código, não no prompt."
-5. "Tudo isso é coberto por 61 testes de integração contra um MongoDB real em memória."
+5. "Tudo isso é coberto por 85 testes no backend, a maioria de integração contra um MongoDB real em memória. O provedor de IA fica atrás de um contrato neutro: trocar da Claude para a Gemini mexeu só no adapter."

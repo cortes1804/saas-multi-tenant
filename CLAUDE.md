@@ -89,7 +89,7 @@ Uma empresa jamais pode visualizar, consultar, modificar ou excluir dados de out
 
 ## 10. Integração com IA (tool calling)
 
-- Tool calling real do provedor; o modelo nunca acessa o MongoDB. Provedor previsto: Anthropic Claude API, condicionado à compatibilidade com o enunciado do desafio.
+- Tool calling real do provedor; o modelo nunca acessa o MongoDB. Provedor: Google Gemini API (Google AI Studio), via SDK oficial `@google/genai`, atrás do contrato neutro `LlmClient`; a chave fica somente em `GEMINI_API_KEY` no backend.
 - Ferramentas somente de leitura, com escopo mínimo, contrato explícito e argumentos validados por schema estrito.
 - `companyId` é injetado exclusivamente pelo backend na execução da ferramenta, a partir do usuário autenticado, e não faz parte do schema de argumentos. Qualquer argumento desconhecido, inclusive `companyId`, é rejeitado pela validação estrita (nunca simplesmente ignorado) e a ferramenta não é executada.
 - Limites obrigatórios: no máximo 5 iterações de tool calling por mensagem; timeout nas chamadas ao provedor; limite de tokens de saída; número máximo de resultados por ferramenta, com projeção apenas dos campos necessários. Valores concretos ficam em configuração e são registrados em `docs/DECISOES_TECNICAS.md`.

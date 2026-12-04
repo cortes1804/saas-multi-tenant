@@ -8,6 +8,8 @@ export const limits = {
     maxHistoryMessages: 20,
     maxMessageLength: 2000,
     maxToolIterations: 5,
+    // Chamadas de ferramenta executadas por rodada (o modelo pode pedir várias em paralelo).
+    maxToolCallsPerRound: 5,
     maxToolResults: 10,
     // Prazo total de uma mensagem do chat (todas as chamadas ao provedor somadas).
     requestDeadlineMs: 60_000,

@@ -12,5 +12,5 @@ if (existsSync(TARGET)) {
     .replace(/^JWT_SECRET=$/m, `JWT_SECRET=${secret()}`)
     .replace(/^CSRF_SECRET=$/m, `CSRF_SECRET=${secret()}`);
   writeFileSync(TARGET, content);
-  console.log(".env criado com JWT_SECRET e CSRF_SECRET aleatórios. Preencha ANTHROPIC_API_KEY para usar o chat.");
+  console.log(".env criado com JWT_SECRET e CSRF_SECRET aleatórios. Preencha GEMINI_API_KEY para usar o chat.");
 }

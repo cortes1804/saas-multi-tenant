@@ -12,7 +12,8 @@ import { requestLogger } from "./middlewares/request-logger.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { createChatRouter } from "./modules/chat/chat.routes.js";
 import { createChatService } from "./modules/chat/chat.service.js";
-import { createAnthropicLlmClient, type LlmClient } from "./modules/chat/llm-client.js";
+import { createGeminiLlmClient } from "./modules/chat/gemini-llm-client.js";
+import type { LlmClient } from "./modules/chat/llm-client.js";
 import { createProductRouter } from "./modules/products/product.routes.js";
 
 export interface AppDependencies {
@@ -54,7 +55,7 @@ export function createApp(dependencies: AppDependencies = {}): Express {
   app.use("/api/products", createProductRouter());
   app.use(
     "/api/chat",
-    createChatRouter(createChatService(dependencies.llmClient ?? createAnthropicLlmClient()), rateLimiters),
+    createChatRouter(createChatService(dependencies.llmClient ?? createGeminiLlmClient()), rateLimiters),
   );
 
   app.use(notFoundHandler);

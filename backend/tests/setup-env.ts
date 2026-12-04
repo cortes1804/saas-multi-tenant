@@ -6,4 +6,4 @@ process.env.MONGODB_URI = inject("mongoUri");
 process.env.JWT_SECRET = "test-jwt-secret-with-at-least-32-characters!!";
 process.env.CSRF_SECRET = "test-csrf-secret-with-at-least-32-characters!";
 process.env.ALLOWED_ORIGINS = "http://localhost:5173";
-process.env.ANTHROPIC_API_KEY = "";
+process.env.GEMINI_API_KEY = "";

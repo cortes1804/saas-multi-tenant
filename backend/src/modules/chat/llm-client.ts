@@ -1,36 +1,72 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { env } from "../../config/env.js";
-import { BadGatewayError, ServiceUnavailableError } from "../../shared/errors/app-error.js";
-import { toSafeErrorLog } from "../../shared/errors/error-utils.js";
-import { logger } from "../../shared/logger.js";
+import type { ChatMessage } from "./chat.schemas.js";
 
-/** Contrato mínimo que o serviço de chat precisa. Permite testar o loop sem chamar o provedor. */
-export interface LlmClient {
-  createMessage(params: Anthropic.MessageCreateParamsNonStreaming, signal: AbortSignal): Promise<Anthropic.Message>;
+/**
+ * Contrato entre o serviço de chat e o provedor de LLM, independente de SDK.
+ * O serviço controla o loop de tool calling e executa as ferramentas; o adapter do provedor
+ * (ex.: gemini-llm-client.ts) traduz este contrato para o formato da API e guarda o histórico
+ * nativo da conversa (incluindo dados opacos do provedor, como assinaturas de raciocínio).
+ */
+
+/** JSON Schema do objeto de argumentos de uma ferramenta. */
+export interface ToolParametersSchema {
+  type: "object";
+  properties: Record<string, unknown>;
+  required?: string[];
+  additionalProperties: false;
 }
 
-export function createAnthropicLlmClient(): LlmClient {
-  let client: Anthropic | undefined;
+export interface LlmToolDefinition {
+  name: string;
+  description: string;
+  parameters: ToolParametersSchema;
+}
 
-  return {
-    async createMessage(params, signal) {
-      if (!env.ANTHROPIC_API_KEY) {
-        throw new ServiceUnavailableError("Chat assistant is not configured");
-      }
-      client ??= new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: env.LLM_TIMEOUT_MS, maxRetries: 1 });
-      try {
-        return await client.messages.create(params, { signal });
-      } catch (error: unknown) {
-        // Detalhes do provedor (mensagens, ids de requisição) não chegam ao cliente.
-        logger.warn({ event: "llm.request_failed", ...toSafeErrorLog(error) });
-        if (error instanceof Anthropic.RateLimitError) {
-          throw new ServiceUnavailableError("Chat assistant is busy, try again shortly");
-        }
-        if (error instanceof Anthropic.APIConnectionTimeoutError || error instanceof Anthropic.APIUserAbortError) {
-          throw new BadGatewayError("Chat assistant timed out");
-        }
-        throw new BadGatewayError("Chat assistant is unavailable");
-      }
-    },
-  };
+/** Chamada de ferramenta pedida pelo modelo. `args` não é confiável: é validado antes da execução. */
+export interface LlmToolCall {
+  /** Id atribuído pelo provedor, quando ele fornece um. */
+  id?: string;
+  name: string;
+  args: unknown;
+}
+
+export interface LlmToolResult {
+  call: LlmToolCall;
+  /** Resultado serializado em JSON. */
+  content: string;
+  isError: boolean;
+}
+
+/**
+ * - tool_use: o modelo pediu ferramentas (toolCalls não vazio).
+ * - end: resposta final.
+ * - max_tokens: resposta cortada pelo limite de tokens de saída.
+ * - blocked: o provedor bloqueou a entrada ou a saída (filtros de segurança).
+ * - provider_error: resposta inutilizável (ex.: chamada de função malformada); vira erro tratado.
+ */
+export type LlmStopReason = "tool_use" | "end" | "max_tokens" | "blocked" | "provider_error";
+
+export interface LlmResponse {
+  text: string;
+  toolCalls: LlmToolCall[];
+  stopReason: LlmStopReason;
+}
+
+export interface LlmConversationParams {
+  systemPrompt: string;
+  tools: LlmToolDefinition[];
+  history: ChatMessage[];
+  /** Prazo total da mensagem do chat, compartilhado por todas as chamadas ao provedor. */
+  signal: AbortSignal;
+}
+
+export interface LlmConversation {
+  /** Envia o histórico e devolve a primeira resposta do modelo. */
+  begin(): Promise<LlmResponse>;
+  /** Devolve ao modelo os resultados das ferramentas pedidas na resposta anterior. */
+  continueWithToolResults(results: LlmToolResult[]): Promise<LlmResponse>;
+}
+
+/** Permite testar o loop com um cliente falso, sem chamar o provedor. */
+export interface LlmClient {
+  createConversation(params: LlmConversationParams): LlmConversation;
 }

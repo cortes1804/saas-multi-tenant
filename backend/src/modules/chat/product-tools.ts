@@ -1,12 +1,12 @@
-import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { limits } from "../../config/limits.js";
 import { objectIdSchema } from "../../shared/object-id.js";
 import { productRepository } from "../products/product.repository.js";
+import type { LlmToolDefinition } from "./llm-client.js";
 
 /**
  * Ferramentas somente de leitura expostas ao modelo.
- * - O contrato (nome, descrição, input_schema) NÃO contém companyId.
+ * - O contrato (nome, descrição, parameters) NÃO contém companyId.
  * - Os argumentos do modelo são validados por schemas estritos (Zod): qualquer campo extra,
  *   inclusive companyId, é rejeitado e a ferramenta não executa.
  * - O companyId chega pelo ToolExecutionContext, montado pelo backend a partir do usuário autenticado.
@@ -34,14 +34,14 @@ const searchProductsArgsSchema = z.strictObject({
 const getProductDetailsArgsSchema = z.strictObject({ productId: objectIdSchema });
 const getCatalogSummaryArgsSchema = z.strictObject({});
 
-export const productTools: Anthropic.Tool[] = [
+export const productTools: LlmToolDefinition[] = [
   {
     name: "search_products",
     description:
       "Search the current company's product catalog. Matches the query against name, description and category " +
       "(plain text, case-insensitive). Prices are integers in cents (BRL). " +
       `Returns at most ${maxToolResults} products plus the total number of matches.`,
-    input_schema: {
+    parameters: {
       type: "object",
       properties: {
         query: { type: "string", description: "Free-text term to search for. Omit to list products." },
@@ -57,7 +57,7 @@ export const productTools: Anthropic.Tool[] = [
   {
     name: "get_product_details",
     description: "Get full details of one product of the current company by its id (24-char hex id from search results).",
-    input_schema: {
+    parameters: {
       type: "object",
       properties: { productId: { type: "string", description: "Product id returned by search_products." } },
       required: ["productId"],
@@ -67,9 +67,16 @@ export const productTools: Anthropic.Tool[] = [
   {
     name: "get_catalog_summary",
     description: "Get the list of categories of the current company's catalog with product count and total stock.",
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
+    parameters: { type: "object", properties: {}, additionalProperties: false },
   },
 ];
+
+const knownToolNames: ReadonlySet<string> = new Set(productTools.map((tool) => tool.name));
+
+/** Evita repassar ao cliente nomes de ferramenta inventados pelo modelo. */
+export function isKnownProductTool(name: string): boolean {
+  return knownToolNames.has(name);
+}
 
 function ok(data: unknown): ToolExecutionResult {
   return { isError: false, content: JSON.stringify(data) };

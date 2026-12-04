@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { limits } from "../src/config/limits.js";
 import { BadGatewayError } from "../src/shared/errors/app-error.js";
-import { ScriptedLlmClient, finalText, toolUse } from "./fake-llm.js";
+import { ScriptedLlmClient, finalText, stoppedWith, toolUse, toolUses } from "./fake-llm.js";
 import {
   type RegisteredAdmin,
   TestClient,
@@ -85,14 +85,14 @@ describe("tool calling", () => {
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ reply: "Achei.", toolsUsed: ["search_products"] });
-    expect(llm.requests[0]?.system).toEqual(expect.any(String));
-    expect(llm.requests[0]?.tools?.map((tool) => ("name" in tool ? tool.name : undefined))).toEqual([
+    expect(llm.requests[0]?.systemPrompt).toEqual(expect.any(String));
+    expect(llm.requests[0]?.tools.map((tool) => tool.name)).toEqual([
       "search_products",
       "get_product_details",
       "get_catalog_summary",
     ]);
     const [result] = llm.toolResultsSentIn(1);
-    expect(result?.is_error).toBe(false);
+    expect(result?.isError).toBe(false);
     expect(JSON.stringify(result?.content)).toContain("Caneta da Empresa A");
   });
 
@@ -113,7 +113,7 @@ describe("tool calling", () => {
 
     expect(response.status).toBe(200);
     const [result] = llm.toolResultsSentIn(1);
-    expect(result?.is_error).toBe(true);
+    expect(result?.isError).toBe(true);
     expect(result?.content).toContain("invalid_arguments");
     expect(JSON.stringify(llm.requests)).not.toContain("Produto Secreto B");
   });
@@ -143,8 +143,8 @@ describe("tool calling", () => {
 
   it("does not interpret operators or regex sent as tool arguments", async () => {
     const llm = new ScriptedLlmClient([
-      () => toolUse("search_products", { query: { $ne: null } }, "toolu_op"),
-      () => toolUse("search_products", { query: ".*" }, "toolu_regex"),
+      () => toolUse("search_products", { query: { $ne: null } }, "call_op"),
+      () => toolUse("search_products", { query: ".*" }, "call_regex"),
       () => finalText("Nada."),
     ]);
     const client = await asClientOf(llm, companyA.client);
@@ -173,6 +173,60 @@ describe("tool calling", () => {
     expect(response.body.error.code).toBe("CHAT_LIMIT_REACHED");
     // 5 rodadas de ferramentas executadas + a 6ª resposta que ainda pedia ferramenta.
     expect(llm.requests).toHaveLength(limits.chat.maxToolIterations + 1);
+  });
+
+  it(`executes at most ${limits.chat.maxToolCallsPerRound} tool calls per round`, async () => {
+    const calls = Array.from({ length: limits.chat.maxToolCallsPerRound + 2 }, () => ({
+      name: "get_catalog_summary",
+      args: {},
+    }));
+    const llm = new ScriptedLlmClient([() => toolUses(calls), () => finalText("ok")]);
+    const client = await asClientOf(llm, companyA.client);
+    const response = await client.send("post", "/api/chat", ask("resuma"));
+
+    expect(response.status).toBe(200);
+    const results = llm.toolResultsSentIn(1);
+    // Toda chamada recebe resposta, mas as excedentes não são executadas.
+    expect(results).toHaveLength(calls.length);
+    expect(results.filter((result) => result.content.includes("too_many_tool_calls"))).toHaveLength(2);
+    expect(response.body.toolsUsed).toHaveLength(limits.chat.maxToolCallsPerRound);
+  });
+
+  it("does not report tool names invented by the model", async () => {
+    const llm = new ScriptedLlmClient([() => toolUse("<img src=x>", {}), () => finalText("ok")]);
+    const client = await asClientOf(llm, companyA.client);
+    const response = await client.send("post", "/api/chat", ask("oi"));
+
+    expect(response.body.toolsUsed).toEqual([]);
+    expect(llm.toolResultsSentIn(1)[0]?.content).toContain("unknown_tool");
+  });
+
+  it("answers politely when the provider blocks the content", async () => {
+    const llm = new ScriptedLlmClient([() => stoppedWith("blocked")]);
+    const client = await asClientOf(llm, companyA.client);
+    const response = await client.send("post", "/api/chat", ask("oi"));
+    expect(response.status).toBe(200);
+    expect(response.body.reply).toBe("Não posso ajudar com essa solicitação.");
+  });
+
+  it("returns the partial text with a notice when the output limit is reached", async () => {
+    const llm = new ScriptedLlmClient([() => stoppedWith("max_tokens", "Resposta parcial")]);
+    const client = await asClientOf(llm, companyA.client);
+    const response = await client.send("post", "/api/chat", ask("oi"));
+    expect(response.status).toBe(200);
+    expect(response.body.reply).toContain("Resposta parcial");
+    expect(response.body.reply).toContain("limite de tamanho");
+  });
+
+  it.each([
+    ["an unusable provider response", () => stoppedWith("provider_error", "texto parcial")],
+    ["an empty final answer", () => finalText("")],
+  ])("returns a generic 502 for %s", async (_label, step) => {
+    const llm = new ScriptedLlmClient([step]);
+    const client = await asClientOf(llm, companyA.client);
+    const response = await client.send("post", "/api/chat", ask("oi"));
+    expect(response.status).toBe(502);
+    expect(JSON.stringify(response.body)).not.toContain("texto parcial");
   });
 
   it("returns a generic error when the provider fails", async () => {

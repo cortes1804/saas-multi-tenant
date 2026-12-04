@@ -17,7 +17,7 @@ Registro das escolhas do projeto, das alternativas consideradas e dos trade-offs
 | cors | 2.8.6 | CORS com lista explícita de origens e `credentials: true`. |
 | express-rate-limit | 8.7.5 | Rate limiting por rota, com store em memória. |
 | cookie-parser | 1.4.7 | Leitura dos cookies de sessão e CSRF. |
-| @anthropic-ai/sdk | 1.17.0 | SDK oficial da Claude API, com tipos, timeouts, retries e erros tipados. |
+| @google/genai | 3.7.0 | SDK oficial da Gemini API (Google AI Studio): function calling, `abortSignal`, timeout por tentativa, retries configuráveis e `ApiError` com status HTTP. Exige Node ≥ 22. |
 | pino | 10.4.0 | Logs estruturados em JSON com `redact`. |
 
 Dependências de desenvolvimento:
@@ -126,15 +126,22 @@ Um site atacante não consegue ler a resposta, por causa da política de mesma o
 | Rate limit do chat | 10 / min |
 | Histórico do chat | até 20 mensagens de até 2000 caracteres |
 | Iterações de tool calling | **5** por mensagem |
+| Chamadas de ferramenta executadas por rodada | 5 |
 | Resultados por ferramenta | 10 |
 | Prazo total de uma mensagem do chat | 60 s |
-| Timeout por chamada ao provedor | `LLM_TIMEOUT_MS` = 30 000, com 1 retry do SDK |
+| Timeout por chamada ao provedor | `LLM_TIMEOUT_MS` = 30 000 por tentativa, com até 2 tentativas (`retryOptions.attempts`), sempre dentro do prazo total |
 | Tokens de saída | `LLM_MAX_OUTPUT_TOKENS` = 4096 |
 
 ## 8. Integração com IA
 
-- **Provedor:** Claude API (Anthropic), pelo SDK oficial. O modelo é `ANTHROPIC_MODEL`, com padrão `claude-opus-5-5` e `output_config.effort: "low"`, adequado a perguntas curtas de catálogo. Para reduzir custo, basta trocar a variável por `claude-sonnet-5-5` ou `claude-haiku-5-5`.
-- **Loop manual em vez do Tool Runner (beta) do SDK:** precisamos controlar explicitamente o limite de 5 iterações, o prazo total e a injeção do tenant na execução de cada ferramenta.
+- **Provedor:** Gemini API (Google AI Studio), pelo SDK oficial `@google/genai`. A chave fica em `GEMINI_API_KEY`, somente no backend, e nunca é registrada em log. O modelo vem de `GEMINI_MODEL`, com padrão `gemini-3.5-flash` e `thinkingLevel: LOW`, adequado a perguntas curtas de catálogo.
+  - **Por que trocamos da Anthropic:** decisão da desenvolvedora de usar a Gemini API do Google AI Studio.
+  - **Por que `gemini-3.5-flash`:** no teste real (dez/2026), `gemini-3.8-flash` e `gemini-flash-latest` não responderam em 45–60 s, e `gemini-3.7-flash` retornou 503 "high demand". `gemini-3.5-flash` respondeu em cerca de 2 s e passou em todos os cenários. Trocar de modelo é só mudar a variável.
+  - **Plano gratuito:** tem limites baixos: por minuto e, no teste, **20 requisições por dia por modelo**. Cada pergunta do chat consome de 2 a 4 requisições (uma por rodada de ferramentas), o que dá cerca de 5 a 10 perguntas por dia. O 429 vira 503 "busy" na API e, segundo os termos do Google, os prompts podem ser usados para melhorar os produtos. Para dados reais, use um projeto com faturamento.
+- **Contrato neutro (`LlmClient`, em `llm-client.ts`):** o serviço de chat não importa nenhum SDK. Ele cria uma conversa (`createConversation`) e chama `begin()` e `continueWithToolResults()`. O adapter `gemini-llm-client.ts` traduz esse contrato para a API e guarda o histórico nativo da conversa.
+  - **Assinaturas de raciocínio:** o histórico nativo inclui as `thoughtSignature`, que a Gemini exige que voltem intactas entre as rodadas de function calling.
+  - **Alternativas descartadas:** usar os tipos do SDK diretamente no serviço, que o prenderia ao provedor (foi isso que tornou esta troca maior), e manter dois provedores com `LLM_PROVIDER`, que não tinha requisito (YAGNI).
+- **Loop manual, com `automaticFunctionCalling.disable: true`:** precisamos controlar explicitamente o limite de 5 iterações, o prazo total e a injeção do tenant na execução de cada ferramenta. O SDK nunca executa funções por conta própria.
 - **Ferramentas (somente leitura):**
 
   | Ferramenta | Argumentos | Retorno |
@@ -144,17 +151,19 @@ Um site atacante não consegue ler a resposta, por causa da política de mesma o
   | `get_catalog_summary` | sem argumentos | categorias com contagem e estoque (aggregate filtrado por tenant) |
 
 - **Tenant:** `companyId` **não existe** nos schemas das ferramentas. `executeProductTool(context, name, args)` recebe o `companyId` pelo `context`, montado no backend a partir do usuário autenticado.
-- **Validação:** os argumentos do modelo passam por `z.strictObject`. Qualquer campo extra, inclusive `companyId`, retorna `invalid_arguments` como `tool_result` com `is_error: true`, e a consulta não é executada. Não usamos `strict: true` da API: a validação no servidor é a barreira real e não depende do provedor.
+- **Validação:** os argumentos do modelo passam por `z.strictObject`. Qualquer campo extra, inclusive `companyId`, retorna `invalid_arguments` como `functionResponse` com `{ error }`, e a consulta não é executada. O JSON Schema enviado ao modelo (`parametersJsonSchema`, com `additionalProperties: false`) só orienta o modelo; a validação no servidor é a barreira real e não depende do provedor.
+- **Chamadas por rodada:** a Gemini pode pedir várias ferramentas em paralelo. Só as 5 primeiras (`limits.chat.maxToolCallsPerRound`) são executadas; as demais recebem `too_many_tool_calls` sem tocar no banco. Assim, uma mensagem faz no máximo 25 consultas. `toolsUsed` só lista nomes de ferramentas existentes.
 - **Limite de iterações:** são até 5 rodadas de ferramentas. Se a 6ª resposta ainda pedir ferramenta, a API responde `422 CHAT_LIMIT_REACHED`, um código fora da tabela base do CLAUDE.md, escolhido para indicar "entrada válida, mas não foi possível concluir".
 - **Histórico:** é considerado não confiável. Só são aceitas mensagens `user`/`assistant` com `content` em texto. `system`, `tool`, blocos e campos extras retornam 400. O histórico deve começar e terminar com `user`.
 - **Respostas do provedor:**
 
   | Situação | Resposta |
   |---|---|
-  | `refusal` | Mensagem educada |
-  | `max_tokens` | Texto acompanhado de um aviso de interrupção |
-  | Rate limit do provedor | 503 |
+  | Bloqueio de segurança (`SAFETY`, `PROHIBITED_CONTENT`, prompt bloqueado etc.) | Mensagem educada |
+  | `MAX_TOKENS` | Texto acompanhado de um aviso de interrupção |
+  | Rate limit do provedor (429) | 503 |
   | Timeout ou prazo estourado | 502 |
+  | Resposta inutilizável (`MALFORMED_FUNCTION_CALL`, `MISSING_THOUGHT_SIGNATURE`, `TOO_MANY_TOOL_CALLS` etc., ou chamada sem nome) | 502 genérico; só o `finishReason` vai para o log |
   | Outras falhas | 502 genérico |
   | Chave ausente | 503 |
 
@@ -185,4 +194,4 @@ Um site atacante não consegue ler a resposta, por causa da política de mesma o
 - MongoDB em replica set (Atlas já é replica set).
 - HTTPS obrigatório (cookies `Secure`). Em desenvolvimento, Chrome, Edge e Firefox aceitam cookies `Secure` em `http://localhost`; o Safari historicamente não aceita. Frontend e API no mesmo site, com reverse proxy servindo `/api`. `TRUST_PROXY_HOPS` deve corresponder à topologia real.
 - O rate limit em memória exige uma única instância; com várias, é preciso um store compartilhado.
-- Segredos (`JWT_SECRET`, `CSRF_SECRET`, `ANTHROPIC_API_KEY`) ficam somente em variáveis de ambiente. O servidor não inicia se estiverem ausentes ou fracos (menos de 32 caracteres).
+- Segredos (`JWT_SECRET`, `CSRF_SECRET`, `GEMINI_API_KEY`) ficam somente em variáveis de ambiente. O servidor não inicia se estiverem ausentes ou fracos (menos de 32 caracteres).

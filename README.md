@@ -1,8 +1,8 @@
 # Catálogo SaaS Multi-Tenant com Assistente de IA
 
-Mini SaaS multiempresa: cada empresa (tenant) gerencia o próprio catálogo de produtos e conversa com um assistente de IA que consulta **somente** os produtos da empresa, por meio de *tool calling* real da Claude API.
+Mini SaaS multiempresa: cada empresa (tenant) gerencia o próprio catálogo de produtos e conversa com um assistente de IA que consulta **somente** os produtos da empresa, por meio de *tool calling* real da Gemini API (Google AI Studio).
 
-**Stack:** Node.js · Express 5 · MongoDB/Mongoose 9 · Zod 4 · React 19 · Vite 8 · TypeScript · Anthropic Claude API
+**Stack:** Node.js · Express 5 · MongoDB/Mongoose 9 · Zod 4 · React 19 · Vite 8 · TypeScript · Google Gemini API (`@google/genai`)
 
 ## Funcionalidades
 
@@ -12,7 +12,7 @@ Mini SaaS multiempresa: cada empresa (tenant) gerencia o próprio catálogo de p
 - Isolamento total entre empresas: recurso de outra empresa retorna **404**.
 - Chat autenticado: o modelo usa ferramentas **somente leitura** e o backend injeta o tenant do usuário logado.
 - Seed com 2 empresas, 2 usuários e 12 produtos por empresa.
-- 61 testes de integração no backend (isolamento, autenticação, CSRF, permissões e tool calling) e 21 testes unitários no frontend (conversão de preços).
+- 85 testes no backend: integração (isolamento, autenticação, CSRF, permissões e tool calling) e unidade do adapter da Gemini API; e 21 testes unitários no frontend (conversão de preços).
 
 ## Executar em menos de 5 minutos
 
@@ -24,7 +24,8 @@ npm install
 
 # 2. Cria backend/.env com segredos aleatórios (não sobrescreve um .env existente)
 npm run setup
-#    Para usar o chat, preencha ANTHROPIC_API_KEY em backend/.env (chave com créditos de API).
+#    Para usar o chat, preencha GEMINI_API_KEY em backend/.env (chave gerada no Google AI Studio).
+#    A chave fica só no backend: nunca em variáveis VITE_* nem no frontend.
 
 # 3. Terminal 1: banco de desenvolvimento (MongoDB em replica set na porta 27018, dados em backend/.data)
 npm run db:dev
@@ -84,7 +85,7 @@ backend/
       auth/                   # cadastro, login, sessão JWT, hash de senha
       companies/ users/       # models + repositórios
       products/               # model, schemas, repositório, service, controller, rotas
-      chat/                   # loop de tool calling, ferramentas, cliente da Claude API
+      chat/                   # loop de tool calling, ferramentas, contrato LlmClient e adapter da Gemini API
     shared/                   # erros da aplicação, validação de entrada, logger
     scripts/seed.ts
   scripts/                    # db:dev e setup
