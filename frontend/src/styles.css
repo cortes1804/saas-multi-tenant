@@ -144,4 +144,6 @@ a { color: var(--primary); }
   .table td[data-label]::before { content: attr(data-label) ": "; font-weight: 600; color: var(--muted); font-size: 0.8rem; }
   .actions { text-align: left; }
   .bubble { max-width: 92%; }
+  /* Contador numa linha própria, com os botões lado a lado abaixo dele */
+  .pagination > span { order: -1; flex-basis: 100%; text-align: center; }
 }

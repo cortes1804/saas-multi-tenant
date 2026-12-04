@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { describeError } from "../api/client";
+import { ApiError, describeError } from "../api/client";
 import { useAuth } from "../auth/useAuth";
 import { ErrorAlert } from "../components/Feedback";
 
@@ -21,7 +21,8 @@ export function LoginPage() {
       const from: unknown = location.state?.from;
       navigate(typeof from === "string" ? from : "/", { replace: true });
     } catch (caught) {
-      setError(describeError(caught));
+      // No login, 401 significa credenciais erradas (a mensagem genérica de 401 fala de sessão expirada).
+      setError(caught instanceof ApiError && caught.status === 401 ? "E-mail ou senha inválidos." : describeError(caught));
     } finally {
       setSubmitting(false);
     }
