@@ -184,7 +184,9 @@ describe("CSRF and Origin protection", () => {
     const client = await TestClient.create(app);
     const other = await TestClient.create(app);
     client.csrfToken = other.csrfToken;
-    expect((await client.send("post", "/api/auth/register", body)).status).toBe(403);
+    const response = await client.send("post", "/api/auth/register", body);
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe("CSRF_INVALID");
   });
 
   it("rejects a forged token that matches the cookie but has an invalid signature (403)", async () => {

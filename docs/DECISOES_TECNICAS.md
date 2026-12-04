@@ -29,7 +29,7 @@ Dependências de desenvolvimento:
 | vitest | 5.1.2 | Testes. |
 | supertest | 7.3.2 | Requisições HTTP nos testes. |
 | mongodb-memory-server | 11.4.0 | Replica set em memória para testes e `npm run db:dev`. |
-| eslint / typescript-eslint | 10.16.0 / 8.74.0 | Lint. |
+| eslint / typescript-eslint | 10.16.0 / 8.74.0 | Lint, com `defineConfig` do ESLint (o `tseslint.config` foi depreciado). |
 
 ### Frontend
 
@@ -93,7 +93,7 @@ Técnica: **signed double-submit cookie** (OWASP).
 
 1. `GET /api/auth/csrf-token` gera um nonce aleatório de 32 bytes e o token `nonce.HMAC-SHA256(CSRF_SECRET, nonce)`.
 2. O token é gravado num cookie `httpOnly` (`csrf_token`) e também devolvido no corpo da resposta.
-3. Em `POST`, `PATCH` e `DELETE`, o header `X-CSRF-Token` precisa ser igual ao cookie (comparação em tempo constante) e ter assinatura válida.
+3. Em `POST`, `PATCH` e `DELETE`, o header `X-CSRF-Token` precisa ser igual ao cookie (comparação em tempo constante) e ter assinatura válida. Se não for, a API responde 403 com o código `CSRF_INVALID`, e o frontend renova o token uma vez com base nesse código.
 
 Um site atacante não consegue ler a resposta, por causa da política de mesma origem e do CORS restrito, nem enviar um header customizado cross-origin. Também não consegue forjar um token sem o segredo. Há duas camadas adicionais: validação do header `Origin` contra `ALLOWED_ORIGINS` e `SameSite=Strict` no cookie de sessão.
 
@@ -176,12 +176,13 @@ Um site atacante não consegue ler a resposta, por causa da política de mesma o
 ## 11. Frontend
 
 - O cliente HTTP central (`src/api/client.ts`) obtém o token CSRF, envia `X-CSRF-Token`, usa `credentials: "same-origin"` e converte erros em `ApiError`. Se o token CSRF for inválido, renova uma vez e repete a requisição.
-- A sessão é derivada de `/api/auth/me`. O frontend nunca lê o token. Os controles visuais por papel (por exemplo, esconder "Novo produto" de quem é `user`) **não são** segurança: o backend responde 403.
+- A sessão é derivada de `/api/auth/me`. O frontend nunca lê o token. Qualquer 401 durante o uso (por exemplo, JWT expirado) muda a sessão para anônima e leva ao login.
+- Preço: a conversão segue o padrão pt-BR. "1.500" vale R$ 1.500,00; "19,90" e "19.90" valem R$ 19,90. Entradas ambíguas são recusadas. Há testes unitários em `frontend/src/utils/money.test.ts`. Os controles visuais por papel (por exemplo, esconder "Novo produto" de quem é `user`) **não são** segurança: o backend responde 403.
 - Acessibilidade: `<dialog>` nativo no formulário de produto, `aria-live` no chat e nos avisos, `role="alert"` nos erros, link "pular para o conteúdo", labels em todos os campos e tabela que vira cartões no celular.
 
 ## 12. Implantação: requisitos e riscos
 
 - MongoDB em replica set (Atlas já é replica set).
-- HTTPS obrigatório (cookies `Secure`). Frontend e API no mesmo site, com reverse proxy servindo `/api`. `TRUST_PROXY_HOPS` deve corresponder à topologia real.
+- HTTPS obrigatório (cookies `Secure`). Em desenvolvimento, Chrome, Edge e Firefox aceitam cookies `Secure` em `http://localhost`; o Safari historicamente não aceita. Frontend e API no mesmo site, com reverse proxy servindo `/api`. `TRUST_PROXY_HOPS` deve corresponder à topologia real.
 - O rate limit em memória exige uma única instância; com várias, é preciso um store compartilhado.
 - Segredos (`JWT_SECRET`, `CSRF_SECRET`, `ANTHROPIC_API_KEY`) ficam somente em variáveis de ambiente. O servidor não inicia se estiverem ausentes ou fracos (menos de 32 caracteres).

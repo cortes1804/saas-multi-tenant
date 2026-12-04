@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { CookieOptions, NextFunction, Request, Response } from "express";
-import { ForbiddenError } from "../shared/errors/app-error.js";
+import { CsrfError } from "../shared/errors/app-error.js";
 
 /**
  * CSRF por "signed double-submit cookie" (OWASP):
@@ -59,7 +59,7 @@ export function csrfProtection(secret: string) {
       !safeEqual(cookieToken, headerToken) ||
       !isValidCsrfToken(secret, headerToken)
     ) {
-      throw new ForbiddenError("Invalid CSRF token");
+      throw new CsrfError();
     }
     next();
   };

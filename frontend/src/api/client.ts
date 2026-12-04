@@ -23,6 +23,12 @@ export class ApiError extends Error {
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 let csrfToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Registrado pelo AuthProvider: um 401 em qualquer chamada encerra a sessão na interface. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 async function getCsrfToken(): Promise<string> {
   if (csrfToken) return csrfToken;
@@ -63,10 +69,11 @@ export async function apiRequest<T>(path: string, method: Method = "GET", body?:
   if (!response.ok) {
     const error = await toApiError(response);
     // Token CSRF expirado/ausente (ex.: cookie apagado): renova uma única vez.
-    if (retry && response.status === 403 && error.message === "Invalid CSRF token") {
+    if (retry && error.code === "CSRF_INVALID") {
       csrfToken = null;
       return apiRequest<T>(path, method, body, false);
     }
+    if (response.status === 401) unauthorizedHandler?.();
     throw error;
   }
   if (response.status === 204) return undefined as T;

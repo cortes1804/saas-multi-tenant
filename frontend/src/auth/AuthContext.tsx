@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError } from "../api/client";
+import { ApiError, setUnauthorizedHandler } from "../api/client";
 import { authApi } from "../api/endpoints";
 import { AuthContext, type AuthContextValue, type SessionState } from "./auth-context";
 
@@ -20,6 +20,12 @@ async function fetchSession(): Promise<SessionState> {
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionState>({ status: "loading" });
+
+  useEffect(() => {
+    // Sessão expirada (JWT de 1 h) durante o uso: volta ao estado anônimo e o ProtectedRoute leva ao login.
+    setUnauthorizedHandler(() => setSession({ status: "anonymous" }));
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   useEffect(() => {
     let active = true;

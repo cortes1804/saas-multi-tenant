@@ -48,10 +48,12 @@ export function ProductsPage() {
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const term = String(new FormData(event.currentTarget).get("search") ?? "").trim();
+    setNotice(null);
     setQuery({ page: 1, search: term });
   }
 
   async function handleSave(input: ProductInput) {
+    setNotice(null);
     if (editing.mode === "edit") {
       await productsApi.update(editing.product.id, input);
       setNotice(`Produto "${input.name}" atualizado.`);
@@ -66,6 +68,7 @@ export function ProductsPage() {
   async function handleDelete(product: Product) {
     if (!window.confirm(`Excluir o produto "${product.name}"? Esta ação não pode ser desfeita.`)) return;
     setError(null);
+    setNotice(null);
     try {
       await productsApi.remove(product.id);
       setNotice(`Produto "${product.name}" excluído.`);

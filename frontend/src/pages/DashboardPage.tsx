@@ -31,7 +31,7 @@ export function DashboardPage() {
       <div className="grid">
         <article className="card stat">
           <h2>Produtos cadastrados</h2>
-          <p className="stat-value" aria-live="polite">{productCount ?? "…"}</p>
+          <p className="stat-value" aria-live="polite">{productCount ?? (error ? "—" : "…")}</p>
           <Link to="/products">Ver catálogo →</Link>
         </article>
         <article className="card stat">

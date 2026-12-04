@@ -12,7 +12,7 @@ Mini SaaS multiempresa: cada empresa (tenant) gerencia o próprio catálogo de p
 - Isolamento total entre empresas: recurso de outra empresa retorna **404**.
 - Chat autenticado: o modelo usa ferramentas **somente leitura** e o backend injeta o tenant do usuário logado.
 - Seed com 2 empresas, 2 usuários e 12 produtos por empresa.
-- 61 testes de integração cobrindo isolamento, autenticação, CSRF, permissões e tool calling.
+- 61 testes de integração no backend (isolamento, autenticação, CSRF, permissões e tool calling) e 21 testes unitários no frontend (conversão de preços).
 
 ## Executar em menos de 5 minutos
 
@@ -69,7 +69,7 @@ A API recusa iniciar sem replica set e explica o motivo (fail fast).
 | `npm run db:dev` | Sobe o MongoDB de desenvolvimento em replica set |
 | `npm run seed` | **Apaga** o banco local e cria os dados de demonstração (bloqueado fora de localhost e em produção) |
 | `npm run dev:backend` / `npm run dev:frontend` | Servidores de desenvolvimento |
-| `npm test` | Testes do backend (sobem um MongoDB em memória próprio) |
+| `npm test` | Testes do backend (com MongoDB em memória próprio) e do frontend |
 | `npm run typecheck` · `npm run lint` · `npm run build` | Verificações dos dois projetos |
 
 ## Estrutura
@@ -141,9 +141,11 @@ Os testes rodam contra um replica set MongoDB em memória e um cliente LLM falso
 - Tool calling rejeita `companyId` injetado, respeita o tenant autenticado e não interpreta operadores nem regex.
 - Histórico com mensagens `system` ou de ferramenta retorna 400.
 - O limite de 5 iterações de tool calling é respeitado; o rate limit de login retorna 429.
+- Frontend: conversão de preço no padrão pt-BR ("1.500" = R$ 1.500,00; "19,90" e "19.90" = R$ 19,90).
 
 ## Limitações conhecidas
 
 - O logout apaga o cookie, mas um JWT já emitido continua válido até expirar (no máximo 1 h). É consequência de sessão sem estado e sem refresh token.
 - O rate limiting é guardado em memória e vale por instância. Com várias instâncias, é preciso um store compartilhado (por exemplo, Redis).
 - Frontend e API precisam estar no mesmo *site* por causa do `SameSite=Strict`. Em desenvolvimento, o proxy do Vite cuida disso.
+- Em desenvolvimento, use Chrome, Edge ou Firefox: eles aceitam cookies `Secure` em `http://localhost`. O Safari historicamente não aceita; com ele, use HTTPS.

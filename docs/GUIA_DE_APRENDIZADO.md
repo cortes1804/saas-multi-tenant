@@ -134,7 +134,7 @@ Fixar `algorithms` previne o ataque `alg: none` e a troca de algoritmo. Há test
 
 Escolhemos o cookie e tratamos o CSRF.
 
-- **`Secure`:** o cookie só trafega em HTTPS. Os navegadores tratam `localhost` como seguro, por isso funciona em desenvolvimento.
+- **`Secure`:** o cookie só trafega em HTTPS. Chrome, Edge e Firefox tratam `localhost` como seguro, por isso funciona em desenvolvimento. O Safari historicamente não trata.
 - **`SameSite=Strict`:** o navegador não envia o cookie em navegações vindas de outro site.
 
 ---
@@ -257,7 +257,8 @@ O Tool Runner é beta e esconde o loop. Precisávamos controlar o limite de iter
 | Tema | O que foi feito |
 |---|---|
 | Cliente de API central | `src/api/client.ts` cuida de cookie, CSRF e erros; os componentes nunca chamam `fetch` diretamente. |
-| Estado de sessão | `AuthProvider` (React Context) guarda o usuário vindo de `/api/auth/me`. É como um bean de escopo de sessão, só que no navegador e apenas para a UI. |
+| Estado de sessão | `AuthProvider` (React Context) guarda o usuário vindo de `/api/auth/me`. É como um bean de escopo de sessão, só que no navegador e apenas para a UI. Um 401 em qualquer chamada (token expirado) encerra a sessão na UI pelo `setUnauthorizedHandler`. |
+| Preços | Guardados em centavos. `parseMoneyToCents` segue o padrão pt-BR: "1.500" vale R$ 1.500,00. A primeira versão tratava "1.500" como 1,5; a revisão de código apontou o erro, e agora há testes unitários. |
 | Rotas protegidas | `ProtectedRoute` redireciona para `/login` sem sessão. A segurança real continua no backend. |
 | Estados de tela | Carregando, vazio, erro e sucesso em todas as telas que buscam dados. |
 | Efeitos | A regra `react-hooks/set-state-in-effect` levou a derivar o estado "carregando" (`settledKey !== requestKey`) em vez de chamar `setLoading(true)` dentro do efeito. Isso evita renderizações em cascata. |
@@ -274,7 +275,8 @@ O Tool Runner é beta e esconde o loop. Precisávamos controlar o limite de iter
 | `tests/chat.test.ts` | Histórico inválido (400), tool calling no tenant correto, `companyId` injetado rejeitado, id de outra empresa não encontrado, operadores e regex não interpretados e limite de 5 iterações. |
 
 - Os testes rodam contra um **MongoDB real** (replica set em memória), não contra mocks do Mongoose. Assim as transações e os índices são de verdade.
-- **Como rodar:** `npm test`. **Última execução:** 61 testes passando.
+- **Frontend:** `frontend/src/utils/money.test.ts`, com 21 casos de conversão de preço.
+- **Como rodar:** `npm test`. **Última execução:** 61 testes no backend e 21 no frontend, todos passando.
 
 ---
 

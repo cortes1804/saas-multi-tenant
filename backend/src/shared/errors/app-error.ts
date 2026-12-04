@@ -33,6 +33,14 @@ export class ForbiddenError extends AppError {
   }
 }
 
+export class CsrfError extends AppError {
+  readonly statusCode = 403;
+  readonly code = "CSRF_INVALID";
+  constructor() {
+    super("Invalid CSRF token");
+  }
+}
+
 export class NotFoundError extends AppError {
   readonly statusCode = 404;
   readonly code = "NOT_FOUND";
