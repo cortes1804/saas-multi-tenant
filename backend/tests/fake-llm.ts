@@ -42,7 +42,7 @@ export class ScriptedLlmClient implements LlmClient {
   readonly requests: Anthropic.MessageCreateParamsNonStreaming[] = [];
   constructor(private readonly steps: Step[], private readonly fallback?: Step) {}
 
-  async createMessage(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> {
+  async createMessage(params: Anthropic.MessageCreateParamsNonStreaming, _signal: AbortSignal): Promise<Anthropic.Message> {
     // Copia profunda: o serviço continua mutando o array de mensagens depois da chamada.
     this.requests.push(structuredClone(params));
     const step = this.steps[this.requests.length - 1] ?? this.fallback;

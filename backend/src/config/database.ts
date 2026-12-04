@@ -9,7 +9,10 @@ export async function connectDatabase(uri: string): Promise<void> {
     await mongoose.disconnect();
     throw new Error("MongoDB must run as a replica set (transactions are required). See README.");
   }
-  await mongoose.connection.syncIndexes();
+  // createIndexes apenas cria índices ausentes; não remove índices existentes (ao contrário de syncIndexes).
+  for (const model of Object.values(mongoose.connection.models)) {
+    await model.createIndexes();
+  }
 }
 
 export function disconnectDatabase(): Promise<void> {

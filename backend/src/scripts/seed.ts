@@ -70,12 +70,13 @@ const companies: SeedCompany[] = [
 ];
 
 async function seed(): Promise<void> {
-  if (env.NODE_ENV === "production") {
-    throw new Error("Seed is disabled in production");
+  // Lista de permissão: o seed apaga o banco, então só roda fora de produção e contra MongoDB local.
+  const host = new URL(env.MONGODB_URI.replace(/^mongodb(\+srv)?:/, "http:")).hostname;
+  if (env.NODE_ENV === "production" || !["127.0.0.1", "localhost", "::1"].includes(host)) {
+    throw new Error("Seed only runs against a local MongoDB outside production");
   }
   await connectDatabase(env.MONGODB_URI);
   await mongoose.connection.dropDatabase();
-  await mongoose.connection.syncIndexes();
 
   const passwordHash = await hashPassword(SEED_PASSWORD);
   for (const company of companies) {

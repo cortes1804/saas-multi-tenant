@@ -15,7 +15,6 @@ const userSchema = new Schema(
 );
 
 userSchema.index({ email: 1 }, { unique: true });
-userSchema.index({ companyId: 1, createdAt: -1 });
 
 export type UserDocument = InferSchemaType<typeof userSchema>;
 export const UserModel = model("User", userSchema);

@@ -41,6 +41,8 @@ export function createChatService(llmClient: LlmClient) {
       }));
       const toolsUsed: string[] = [];
       const toolContext: ToolExecutionContext = { companyId: context.companyId };
+      // Prazo total da requisição: o timeout do SDK vale por chamada, e o loop pode fazer várias.
+      const deadline = AbortSignal.timeout(limits.chat.requestDeadlineMs);
 
       // Até maxToolIterations rodadas de ferramentas + 1 chamada final para a resposta.
       for (let toolRound = 0; ; toolRound++) {
@@ -51,12 +53,18 @@ export function createChatService(llmClient: LlmClient) {
           system: SYSTEM_PROMPT,
           tools: productTools,
           messages,
-        });
+        }, deadline);
 
         if (response.stop_reason !== "tool_use") {
           const text = extractText(response);
           if (response.stop_reason === "refusal") {
             return { reply: "Não posso ajudar com essa solicitação.", toolsUsed };
+          }
+          if (response.stop_reason === "max_tokens") {
+            if (!text) throw new BadGatewayError("Chat assistant answer exceeded the output limit");
+            return { reply: `${text}
+
+(Resposta interrompida por limite de tamanho.)`, toolsUsed };
           }
           if (!text) {
             throw new BadGatewayError("Chat assistant returned an empty answer");

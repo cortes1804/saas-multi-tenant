@@ -5,6 +5,7 @@ import { logger } from "../shared/logger.js";
 
 interface BodyParserError {
   type: string;
+  status?: number;
 }
 
 function isBodyParserError(error: unknown): error is BodyParserError {
@@ -31,8 +32,8 @@ export function errorHandler(error: unknown, request: Request, response: Respons
       response.status(413).json({ error: { code: "PAYLOAD_TOO_LARGE", message: "Request body too large" } });
       return;
     }
-    if (error.type === "entity.parse.failed") {
-      response.status(400).json({ error: { code: "VALIDATION_ERROR", message: "Malformed JSON body" } });
+    if (error.type === "entity.parse.failed" || (error.status !== undefined && error.status >= 400 && error.status < 500)) {
+      response.status(400).json({ error: { code: "VALIDATION_ERROR", message: "Malformed request body" } });
       return;
     }
   }

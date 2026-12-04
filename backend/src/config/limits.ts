@@ -9,6 +9,8 @@ export const limits = {
     maxMessageLength: 2000,
     maxToolIterations: 5,
     maxToolResults: 10,
+    // Prazo total de uma mensagem do chat (todas as chamadas ao provedor somadas).
+    requestDeadlineMs: 60_000,
   },
   rateLimit: {
     windowMs: 15 * 60 * 1000,
