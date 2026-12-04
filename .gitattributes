@@ -1,0 +1,13 @@
+# Normaliza arquivos de texto para LF no repositório e na cópia de trabalho,
+# independentemente do sistema operacional e de core.autocrlf.
+* text=auto eol=lf
+
+# Arquivos binários: sem conversão de fim de linha nem diff textual.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
