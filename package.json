@@ -6,6 +6,8 @@
     "frontend"
   ],
   "scripts": {
+    "setup": "npm run setup -w backend",
+    "db:dev": "npm run db:dev -w backend",
     "dev:backend": "npm run dev -w backend",
     "dev:frontend": "npm run dev -w frontend",
     "seed": "npm run seed -w backend",
