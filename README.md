@@ -72,7 +72,7 @@ Acesse **http://localhost:5173** e entre com um dos usuários criados pelo seed:
 3. No chat da Tech Store, pergunte *"Quais periféricos custam menos de R$ 300?"* ou *"Tem headset em estoque?"* (está zerado).
 4. Entre como `admin@casaecafe.com` e pergunte no chat sobre notebooks: o assistente não encontra nada, porque só enxerga o catálogo da Casa & Café.
 
-> O plano gratuito da Gemini API tem limites baixos (no teste, 20 requisições por dia por modelo, e cada pergunta consome de 2 a 4). Se o limite for atingido, o chat responde que o serviço está ocupado (503).
+> O plano gratuito da Gemini API tem limites baixos (no teste com o `gemini-3.5-flash`, 20 requisições por dia por modelo; cada pergunta consome de 2 a 6, uma por rodada de ferramentas mais a resposta final). Se o limite for atingido, o chat responde que o serviço está ocupado (503).
 
 ### Opção B: usar um MongoDB já instalado
 
@@ -108,7 +108,7 @@ A API recusa iniciar sem replica set e explica o motivo (fail fast).
 | A API não inicia com `ECONNREFUSED` ou `Server selection timed out` | O MongoDB não está rodando ou não responde como replica set. Inicie `npm run db:dev` (ou veja a opção B). |
 | A API não inicia com `MongoDB must run as a replica set` | O MongoDB está rodando, mas sem replica set. Use `npm run db:dev` ou siga a opção B. |
 | "E-mail ou senha inválidos" com os usuários da tabela | O banco está vazio. Rode `npm run seed` com o `npm run db:dev` ativo. |
-| O chat responde que o assistente está indisponível | `GEMINI_API_KEY` vazia em `backend/.env` ou cota do plano gratuito esgotada. Reinicie a API depois de preencher a chave. |
+| O chat responde que o assistente está indisponível | `GEMINI_API_KEY` vazia em `backend/.env`, cota do plano gratuito esgotada ou modelo sobrecarregado (a resposta demora até 60 s). Preencha a chave ou troque `GEMINI_MODEL` e reinicie a API. |
 | O login funciona, mas a sessão não se mantém | Navegador que não aceita cookie `Secure` em `http://localhost` (Safari). Use Chrome, Edge ou Firefox. |
 
 ## Principais decisões
@@ -180,7 +180,7 @@ O serviço de chat não importa nenhum SDK. Ele conversa com a interface `LlmCli
 
 - **Por quê:** o projeto começou com outro provedor e migrou para a Gemini durante o desenvolvimento. A troca mostrou o custo de ter tipos do SDK espalhados pelo serviço, e o contrato isola isso. Ele também permite testar o chat com um cliente falso, sem rede.
 - **Alternativa descartada:** suportar vários provedores ao mesmo tempo, que não era requisito (YAGNI).
-- **Modelo:** `gemini-3.5-flash` (configurável em `GEMINI_MODEL`). Foi o que respondeu de forma estável no teste real; os modelos mais novos estavam sobrecarregados ou lentos.
+- **Modelo:** `gemini-3.5-flash-lite` (configurável em `GEMINI_MODEL`). Nos testes reais de 06/12/2026, `gemini-3.5-flash` e `gemini-3.6-flash` ficaram sem responder por mais de 20 s, enquanto o lite respondeu em 1 a 5 s e acertou os cenários de busca, estoque e isolamento entre empresas. Ele é menos capaz em raciocínio complexo, mas as perguntas de catálogo são simples, e a disponibilidade pesa mais numa demonstração.
 
 ### 10. Preços em centavos inteiros
 

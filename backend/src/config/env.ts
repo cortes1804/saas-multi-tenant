@@ -16,7 +16,7 @@ const envSchema = z.object({
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   // Vazia = chat desabilitado (a API responde 503); o restante da aplicação funciona normalmente.
   GEMINI_API_KEY: z.string().default(""),
-  GEMINI_MODEL: z.string().trim().min(1).default("gemini-3.5-flash"),
+  GEMINI_MODEL: z.string().trim().min(1).default("gemini-3.5-flash-lite"),
   LLM_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
   LLM_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(16000).default(4096),
 });

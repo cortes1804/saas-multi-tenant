@@ -274,6 +274,7 @@ export interface LlmClient {
   - "mostre os produtos da Casa & Café", feita por um usuário da Tech Store, devolveu só produtos da Tech Store;
   - `.*` e `{"$ne": null}` foram buscados como texto literal (0 resultados);
   - os pedidos para revelar o prompt ou apagar produtos foram recusados.
+- **Troca para `gemini-3.5-flash-lite`** (06/12/2026): o `gemini-3.5-flash` passou a não responder dentro do prazo, e o chat devolvia "assistente indisponível" depois de 60 s. É exatamente o cenário que o prazo total e o tratamento de erro existem para cobrir. Com o lite, a busca por preço, a pergunta sobre esgotados e o pedido para ver outra empresa (recusado) funcionaram em 1 a 5 s. Para resolver no ambiente local, bastou mudar `GEMINI_MODEL`, sem tocar no serviço de chat nem no adapter; depois, o valor padrão em `config/env.ts` e no `.env.example` também foi atualizado.
 
 ---
 
@@ -319,7 +320,7 @@ export interface LlmClient {
 - **Rate limit em memória:** não funciona com várias instâncias. Alternativa: store Redis.
 - **CSRF não vinculado à sessão** e cookies sem `__Host-`. Mitigado por `Origin` e `SameSite=Strict`.
 - **Busca por regex sem índice de texto:** aceitável para catálogos pequenos. Em escala, o caminho seria índice de texto ou Atlas Search.
-- **Disponibilidade e cota da IA:** no plano gratuito do AI Studio, os limites são baixos (no teste, 20 requisições por dia por modelo, e cada pergunta consome de 2 a 4). O 429 vira 503 "busy" e modelos mais novos podem ficar sobrecarregados. O modelo é configurável por `GEMINI_MODEL`. Em produção, use um projeto com faturamento, que também evita o uso dos prompts para treinamento.
+- **Disponibilidade e cota da IA:** no plano gratuito do AI Studio, os limites são baixos (no teste com o `gemini-3.5-flash`, 20 requisições por dia por modelo; cada pergunta consome de 2 a 6). O 429 vira 503 "busy" e modelos mais novos podem ficar sobrecarregados. O modelo é configurável por `GEMINI_MODEL`. Em produção, use um projeto com faturamento, que também evita o uso dos prompts para treinamento.
 
 ---
 
