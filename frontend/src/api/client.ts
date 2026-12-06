@@ -84,6 +84,11 @@ export async function apiRequest<T>(path: string, method: Method = "GET", body?:
 /** Mensagem amigável em português para exibir na interface. */
 export function describeError(error: unknown): string {
   if (!(error instanceof ApiError)) return "Não foi possível conectar ao servidor. Tente novamente.";
+  // Sem o JSON de erro da API (ex.: o proxy responde 502 porque o backend está parado), a falha é do servidor,
+  // não do assistente: os 502/503 com corpo da API vêm apenas do chat.
+  if (error.code === "UNKNOWN" && error.status >= 500) {
+    return "O servidor está indisponível no momento. Tente novamente em instantes.";
+  }
   switch (error.status) {
     case 400:
       return "Dados inválidos. Revise os campos destacados.";

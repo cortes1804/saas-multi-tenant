@@ -8,6 +8,7 @@ Mini SaaS multiempresa: cada empresa (tenant) gerencia o próprio catálogo de p
 
 - [Funcionalidades](#funcionalidades)
 - [Como executar](#como-executar)
+- [Problemas comuns](#problemas-comuns)
 - [Principais decisões](#principais-decisões)
 - [Outras proteções](#outras-proteções)
 - [Testes](#testes)
@@ -25,7 +26,7 @@ Mini SaaS multiempresa: cada empresa (tenant) gerencia o próprio catálogo de p
 - Listagem paginada com busca (nome, descrição e categoria) e filtro por categoria.
 - Chat autenticado: o modelo usa ferramentas **somente leitura** e o backend injeta o tenant do usuário logado.
 - Seed com 2 empresas, 2 usuários por empresa e 12 produtos por empresa.
-- 87 testes no backend (integração e unidade) e 21 no frontend.
+- 87 testes no backend (integração e unidade) e 24 no frontend.
 
 ## Como executar
 
@@ -51,12 +52,16 @@ npm run dev:backend
 npm run dev:frontend
 ```
 
-Acesse **http://localhost:5173** e entre com um dos usuários do seed (senha `Senha@123` para todos):
+Acesse **http://localhost:5173** e entre com um dos usuários criados pelo seed:
 
-| Empresa | Admin | Usuário comum |
-|---|---|---|
-| Tech Store | `admin@techstore.com` | `user@techstore.com` |
-| Casa & Café | `admin@casaecafe.com` | `user@casaecafe.com` |
+| Empresa | Perfil | E-mail | Senha |
+|---|---|---|---|
+| Tech Store | admin | `admin@techstore.com` | `Senha@123` |
+| Tech Store | user | `user@techstore.com` | `Senha@123` |
+| Casa & Café | admin | `admin@casaecafe.com` | `Senha@123` |
+| Casa & Café | user | `user@casaecafe.com` | `Senha@123` |
+
+> São credenciais fictícias de demonstração, criadas apenas no banco local pelo `npm run seed`.
 
 > Na primeira execução, `npm run db:dev` baixa o binário do MongoDB (por volta de 780 MB no Windows e menos no Linux/macOS) para o cache do usuário. Depois disso, ele inicia em segundos.
 
@@ -94,6 +99,16 @@ A API recusa iniciar sem replica set e explica o motivo (fail fast).
 | `npm run dev:backend` / `npm run dev:frontend` | Servidores de desenvolvimento |
 | `npm test` | Testes do backend (com MongoDB em memória próprio) e do frontend |
 | `npm run typecheck` · `npm run lint` · `npm run build` | Verificações dos dois projetos |
+
+### Problemas comuns
+
+| Sintoma | Causa provável e solução |
+|---|---|
+| Login mostra "O servidor está indisponível no momento" | A API não está rodando. Confira se `npm run dev:backend` está ativo e mostrou `server.started` na porta 3000. |
+| A API não inicia e cita replica set | O banco não está em replica set ou não está rodando. Inicie `npm run db:dev` (ou veja a opção B). |
+| "E-mail ou senha inválidos" com os usuários da tabela | O banco está vazio. Rode `npm run seed` com o `npm run db:dev` ativo. |
+| O chat responde que o assistente está indisponível | `GEMINI_API_KEY` vazia em `backend/.env` ou cota do plano gratuito esgotada. Reinicie a API depois de preencher a chave. |
+| O login funciona, mas a sessão não se mantém | Navegador que não aceita cookie `Secure` em `http://localhost` (Safari). Use Chrome, Edge ou Firefox. |
 
 ## Principais decisões
 
@@ -205,7 +220,7 @@ Os testes rodam contra um replica set MongoDB em memória e um cliente LLM falso
 - Histórico com mensagens `system` ou de ferramenta retorna 400.
 - O limite de 5 iterações de tool calling é respeitado; o rate limit de login retorna 429.
 - Adapter da Gemini API: tradução de mensagens, chamadas de função e erros do provedor.
-- Frontend: conversão de preço no padrão pt-BR.
+- Frontend: conversão de preço no padrão pt-BR e mensagens de erro exibidas ao usuário.
 
 Além dos testes automatizados, o chat foi validado manualmente com uma chave real da Gemini API.
 
