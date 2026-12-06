@@ -33,7 +33,8 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 async function getCsrfToken(): Promise<string> {
   if (csrfToken) return csrfToken;
   const response = await fetch("/api/auth/csrf-token", { credentials: "same-origin" });
-  if (!response.ok) throw new ApiError(response.status, "CSRF_UNAVAILABLE", "Não foi possível iniciar a sessão.");
+  // Mesmo tratamento das demais respostas: sem JSON da API (backend parado), o erro fica "UNKNOWN".
+  if (!response.ok) throw await toApiError(response);
   const body: { csrfToken: string } = await response.json();
   csrfToken = body.csrfToken;
   return csrfToken;

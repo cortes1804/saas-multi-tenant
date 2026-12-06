@@ -309,7 +309,7 @@ export interface LlmClient {
 
 - Os testes rodam contra um **MongoDB real** (replica set em memória), não contra mocks do Mongoose. Assim as transações e os índices são de verdade.
 - **Frontend:** `frontend/src/utils/money.test.ts`, com 21 casos de conversão de preço.
-- **Como rodar:** `npm test`. **Última execução:** 87 testes no backend e 24 no frontend, todos passando.
+- **Como rodar:** `npm test`. **Última execução:** 87 testes no backend e 25 no frontend, todos passando.
 
 ---
 
