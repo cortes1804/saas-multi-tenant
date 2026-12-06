@@ -66,7 +66,9 @@ export const productTools: LlmToolDefinition[] = [
   },
   {
     name: "get_catalog_summary",
-    description: "Get the list of categories of the current company's catalog with product count and total stock.",
+    description:
+      "Get the categories of the current company's catalog with product count and total stock. " +
+      `Returns at most ${maxToolResults} categories sorted by name; "truncated" is true when there are more.`,
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
 ];
@@ -125,7 +127,9 @@ export async function executeProductTool(
     case "get_catalog_summary": {
       const parsed = getCatalogSummaryArgsSchema.safeParse(rawArguments);
       if (!parsed.success) return fail("invalid_arguments");
-      return ok({ categories: await productRepository.summarizeByCategory(context.companyId) });
+      // Busca um a mais só para saber se a lista foi cortada, sem uma segunda consulta.
+      const categories = await productRepository.summarizeByCategory(context.companyId, maxToolResults + 1);
+      return ok({ categories: categories.slice(0, maxToolResults), truncated: categories.length > maxToolResults });
     }
     default:
       return fail("unknown_tool");

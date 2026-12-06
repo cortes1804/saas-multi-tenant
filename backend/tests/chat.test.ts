@@ -141,6 +141,16 @@ describe("tool calling", () => {
     expect(content).not.toContain("Caneta da Empresa A");
   });
 
+  it("summarizes only the categories of the authenticated tenant", async () => {
+    await companyB.client.send("post", "/api/products", { ...sampleProduct, category: "Categoria Secreta B" });
+    const llm = new ScriptedLlmClient([() => toolUse("get_catalog_summary", {}), () => finalText("Resumo.")]);
+    const client = await asClientOf(llm, companyA.client);
+    expect((await client.send("post", "/api/chat", ask("resuma"))).status).toBe(200);
+    const content = llm.toolResultsSentIn(1)[0]?.content;
+    expect(content).toContain(sampleProduct.category);
+    expect(content).not.toContain("Categoria Secreta B");
+  });
+
   it("does not interpret operators or regex sent as tool arguments", async () => {
     const llm = new ScriptedLlmClient([
       () => toolUse("search_products", { query: { $ne: null } }, "call_op"),
@@ -162,6 +172,19 @@ describe("tool calling", () => {
     const client = await asClientOf(llm, companyA.client);
     await client.send("post", "/api/chat", ask("liste"));
     expect(llm.toolResultsSentIn(1)[0]?.content).toContain("invalid_arguments");
+  });
+
+  it(`returns at most ${limits.chat.maxToolResults} categories in get_catalog_summary`, async () => {
+    for (let index = 0; index < limits.chat.maxToolResults + 1; index += 1) {
+      await companyA.client.send("post", "/api/products", { ...sampleProduct, category: `Categoria ${index}` });
+    }
+    const llm = new ScriptedLlmClient([() => toolUse("get_catalog_summary", {}), () => finalText("ok")]);
+    const client = await asClientOf(llm, companyA.client);
+    await client.send("post", "/api/chat", ask("resuma"));
+
+    const result: unknown = JSON.parse(llm.toolResultsSentIn(1)[0]?.content ?? "null");
+    expect(result).toMatchObject({ truncated: true });
+    expect(result).toHaveProperty("categories.length", limits.chat.maxToolResults);
   });
 
   it(`stops after ${limits.chat.maxToolIterations} tool iterations with a handled error`, async () => {

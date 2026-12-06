@@ -156,8 +156,13 @@ Escolhemos o cookie e tratamos o CSRF.
 
 ```ts
 // backend/src/middlewares/csrf.ts
-if (!safeEqual(cookieToken, headerToken) || !isValidCsrfToken(secret, headerToken)) {
-  throw new ForbiddenError("Invalid CSRF token");
+if (
+  typeof cookieToken !== "string" ||
+  !headerToken ||
+  !safeEqual(cookieToken, headerToken) ||
+  !isValidCsrfToken(secret, headerToken)
+) {
+  throw new CsrfError(); // 403 com o código CSRF_INVALID, que o frontend usa para renovar o token
 }
 ```
 
@@ -304,7 +309,7 @@ export interface LlmClient {
 
 - Os testes rodam contra um **MongoDB real** (replica set em memória), não contra mocks do Mongoose. Assim as transações e os índices são de verdade.
 - **Frontend:** `frontend/src/utils/money.test.ts`, com 21 casos de conversão de preço.
-- **Como rodar:** `npm test`. **Última execução:** 85 testes no backend e 21 no frontend, todos passando.
+- **Como rodar:** `npm test`. **Última execução:** 87 testes no backend e 21 no frontend, todos passando.
 
 ---
 
@@ -324,4 +329,4 @@ export interface LlmClient {
 2. "O isolamento entre tenants é garantido por construção: o `companyId` vem do usuário no banco, e todo repositório exige o `companyId` como primeiro parâmetro. Recurso de outra empresa retorna 404, e isso está testado."
 3. "A sessão é um JWT mínimo em cookie `httpOnly`, `Secure` e `SameSite=Strict`, com CSRF por double-submit assinado mais validação de `Origin`. Papel e empresa são relidos do banco a cada requisição."
 4. "O chat usa tool calling real: o modelo só pede consultas somente leitura, o backend valida os argumentos de forma estrita e injeta o tenant, com limite de 5 iterações. Prompt injection não troca a empresa, porque a regra está no código, não no prompt."
-5. "Tudo isso é coberto por 85 testes no backend, a maioria de integração contra um MongoDB real em memória. O provedor de IA fica atrás de um contrato neutro: trocar da Claude para a Gemini mexeu só no adapter."
+5. "Tudo isso é coberto por 87 testes no backend, a maioria de integração contra um MongoDB real em memória. O provedor de IA fica atrás de um contrato neutro: trocar da Claude para a Gemini mexeu só no adapter."

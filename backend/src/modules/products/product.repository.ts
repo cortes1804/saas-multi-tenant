@@ -136,13 +136,14 @@ export const productRepository = {
     return result.deletedCount === 1;
   },
 
-  async summarizeByCategory(companyId: string): Promise<CategorySummary[]> {
+  async summarizeByCategory(companyId: string, limit: number): Promise<CategorySummary[]> {
     // aggregate não aplica cast do schema: o companyId precisa ser convertido manualmente.
     return ProductModel.aggregate<CategorySummary>([
       { $match: { companyId: new Types.ObjectId(companyId) } },
       { $group: { _id: "$category", productCount: { $sum: 1 }, totalStock: { $sum: "$stock" } } },
       { $project: { _id: 0, category: "$_id", productCount: 1, totalStock: 1 } },
       { $sort: { category: 1 } },
+      { $limit: limit },
     ]);
   },
 };

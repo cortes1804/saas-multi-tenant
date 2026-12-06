@@ -69,7 +69,7 @@ Request → helmet/cors/rate-limit/json → Origin → CSRF → autenticação �
 - **Exceções conscientes** no `userRepository`: `findCredentialsByEmail` (login) e `findAuthContextById` (resolução da sessão) acontecem *antes* de o tenant ser conhecido, pois são elas que o descobrem. O e-mail é único globalmente e o `sub` vem de um token assinado.
 - Recurso inexistente ou de outro tenant retorna o mesmo 404, com o mesmo corpo.
 - Índices: `products {companyId, createdAt}` e `{companyId, category, priceInCents}`; `users {email}` único.
-- `companyId` no model é `immutable` e os schemas usam `strict: "throw"`, como segunda barreira contra mass assignment.
+- `companyId` no model de produto é `immutable` e os schemas usam `strict: "throw"`, como segunda barreira contra mass assignment.
 
 ## 4. Autenticação e sessão
 
@@ -112,7 +112,7 @@ Um site atacante não consegue ler a resposta, por causa da política de mesma o
 - **NoSQL injection:** filtros são montados no repositório apenas com primitivos já validados. O parser de query do Express 5 (modo `simple`) não cria objetos aninhados, e `?search[$ne]=x` vira uma chave desconhecida, rejeitada com 400.
 - `$set` recebe somente campos do schema de atualização.
 - Busca limitada a 100 caracteres e escapada antes do `$regex`.
-- Respostas montadas por DTOs explícitos, que nunca incluem `passwordHash`, `companyId` ou `__v`.
+- Respostas montadas por DTOs explícitos, que nunca incluem `passwordHash` ou `__v`. Produtos não expõem `companyId`; a sessão expõe apenas id e nome da própria empresa.
 
 ## 7. Limites (`backend/src/config/limits.ts`)
 
@@ -127,7 +127,7 @@ Um site atacante não consegue ler a resposta, por causa da política de mesma o
 | Histórico do chat | até 20 mensagens de até 2000 caracteres |
 | Iterações de tool calling | **5** por mensagem |
 | Chamadas de ferramenta executadas por rodada | 5 |
-| Resultados por ferramenta | 10 |
+| Resultados por ferramenta | 10 (produtos em `search_products`, categorias em `get_catalog_summary`, que indica `truncated` quando há mais) |
 | Prazo total de uma mensagem do chat | 60 s |
 | Timeout por chamada ao provedor | `LLM_TIMEOUT_MS` = 30 000 por tentativa, com até 2 tentativas (`retryOptions.attempts`), sempre dentro do prazo total |
 | Tokens de saída | `LLM_MAX_OUTPUT_TOKENS` = 4096 |
@@ -148,11 +148,11 @@ Um site atacante não consegue ler a resposta, por causa da política de mesma o
   |---|---|---|
   | `search_products` | `query`, `category`, `minPriceInCents`, `maxPriceInCents`, `inStockOnly`, `limit` ≤ 10 | id, nome, categoria, preço, estoque |
   | `get_product_details` | `productId` | detalhes de um produto do tenant |
-  | `get_catalog_summary` | sem argumentos | categorias com contagem e estoque (aggregate filtrado por tenant) |
+  | `get_catalog_summary` | sem argumentos | até 10 categorias com contagem e estoque e o indicador `truncated` (aggregate filtrado por tenant, com `$limit`) |
 
 - **Tenant:** `companyId` **não existe** nos schemas das ferramentas. `executeProductTool(context, name, args)` recebe o `companyId` pelo `context`, montado no backend a partir do usuário autenticado.
 - **Validação:** os argumentos do modelo passam por `z.strictObject`. Qualquer campo extra, inclusive `companyId`, retorna `invalid_arguments` como `functionResponse` com `{ error }`, e a consulta não é executada. O JSON Schema enviado ao modelo (`parametersJsonSchema`, com `additionalProperties: false`) só orienta o modelo; a validação no servidor é a barreira real e não depende do provedor.
-- **Chamadas por rodada:** a Gemini pode pedir várias ferramentas em paralelo. Só as 5 primeiras (`limits.chat.maxToolCallsPerRound`) são executadas; as demais recebem `too_many_tool_calls` sem tocar no banco. Assim, uma mensagem faz no máximo 25 consultas. `toolsUsed` só lista nomes de ferramentas existentes.
+- **Chamadas por rodada:** a Gemini pode pedir várias ferramentas em paralelo. Só as 5 primeiras (`limits.chat.maxToolCallsPerRound`) são executadas; as demais recebem `too_many_tool_calls` sem tocar no banco. Assim, uma mensagem executa no máximo 25 ferramentas (até 50 operações no banco, porque a busca também conta o total). `toolsUsed` só lista nomes de ferramentas existentes.
 - **Limite de iterações:** são até 5 rodadas de ferramentas. Se a 6ª resposta ainda pedir ferramenta, a API responde `422 CHAT_LIMIT_REACHED`, um código fora da tabela base do CLAUDE.md, escolhido para indicar "entrada válida, mas não foi possível concluir".
 - **Histórico:** é considerado não confiável. Só são aceitas mensagens `user`/`assistant` com `content` em texto. `system`, `tool`, blocos e campos extras retornam 400. O histórico deve começar e terminar com `user`.
 - **Respostas do provedor:**
@@ -169,12 +169,12 @@ Um site atacante não consegue ler a resposta, por causa da política de mesma o
 
   Detalhes do provedor não chegam ao cliente.
 - **Prompt de sistema** definido só no backend: proíbe inventar dados, diferencia "não encontrado" e trata textos dos produtos como dados. A segurança **não depende** do prompt; está nas ferramentas.
-- **Não verificado com a API real** até o momento desta escrita: os testes usam um cliente LLM falso (`tests/fake-llm.ts`). Antes da entrega, é necessário um teste manual com uma chave real.
+- **Verificação:** os testes automatizados usam um cliente LLM falso (`backend/tests/fake-llm.ts`), sem rede e sem consumir cota. O fluxo com a API real foi validado manualmente com uma chave da Gemini API (dez/2026).
 
 ## 9. Erros e logs
 
 - `AppError` e subclasses: 400, 401, 403, 404, 409, 422, 429, 502, 503. O handler central converte cada uma em `{ error: { code, message, issues? } }`. Erros do body-parser viram 400 ou 413. Qualquer outro erro vira 500 genérico.
-- Logs (pino) registram apenas: `event`, `requestId`, `method`, `route` (sem query string), `status`, `userId`, `companyId`, `durationMs`, `errorName`, `errorCode`. O `redact` é uma segunda barreira. Nunca vão para o log: body, cookies, headers, mensagens de erro do Mongo (E11000 contém o e-mail) ou conteúdo do chat.
+- Logs (pino): cada chamada passa somente campos escolhidos explicitamente: `event`, `requestId`, `method`, `route` (sem query string), `status`, `userId`, `companyId`, `durationMs`, `errorName`, `errorCode` e, no chat e na inicialização, metadados não sensíveis como `providerStatus`, `finishReason`, `toolRounds`, `stopReason`, `port` e `signal`. O `redact` é uma segunda barreira. Nunca vão para o log: body, cookies, headers, mensagens de erro do Mongo (E11000 contém o e-mail) ou conteúdo do chat.
 
 ## 10. Banco e índices
 
